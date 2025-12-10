@@ -1,289 +1,356 @@
 const express = require('express');
-const mysql = require('mysql2/promise');
 const cors = require('cors');
 const axios = require('axios');
-require('dotenv').config();
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 8080;
 
 // Middleware
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Database configuration
-const dbConfig = {
-  host: process.env.DB_HOST || 'localhost',
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'praktikum_db',
-  port: process.env.DB_PORT || 3306,
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0
-};
+// ============================================
+// IN-MEMORY DATA STORAGE (Tidak butuh database)
+// ============================================
 
-let pool;
-
-// Initialize database
-async function initDatabase() {
-  try {
-    pool = mysql.createPool(dbConfig);
-    console.log('✅ Database connected successfully');
-    
-    // Create table if not exists
-    await pool.execute(`
-      CREATE TABLE IF NOT EXISTS products (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        name VARCHAR(255) NOT NULL,
-        price DECIMAL(10,2) NOT NULL,
-        stock INT DEFAULT 0,
-        description TEXT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-      )
-    `);
-    
-    console.log('✅ Table products ready');
-    
-    // Insert sample data if empty
-    const [rows] = await pool.execute('SELECT COUNT(*) as count FROM products');
-    if (rows[0].count === 0) {
-      await pool.execute(`
-        INSERT INTO products (name, price, stock, description) VALUES
-        ('Laptop Asus', 8500000, 10, 'Laptop untuk programming'),
-        ('Mouse Logitech', 250000, 50, 'Mouse wireless'),
-        ('Keyboard Mechanical', 750000, 25, 'RGB Mechanical Keyboard')
-      `);
-      console.log('✅ Sample data inserted');
-    }
-    
-  } catch (error) {
-    console.error('❌ Database error:', error.message);
+let products = [
+  { 
+    id: 1, 
+    name: 'Laptop Asus ROG', 
+    price: 15000000, 
+    stock: 10,
+    description: 'Gaming laptop dengan RTX 4060',
+    created_at: new Date().toISOString()
+  },
+  { 
+    id: 2, 
+    name: 'Mouse Logitech G502', 
+    price: 650000, 
+    stock: 50,
+    description: 'Gaming mouse dengan RGB',
+    created_at: new Date().toISOString()
+  },
+  { 
+    id: 3, 
+    name: 'Keyboard Mechanical', 
+    price: 1200000, 
+    stock: 25,
+    description: 'Mechanical keyboard dengan switch blue',
+    created_at: new Date().toISOString()
+  },
+  { 
+    id: 4, 
+    name: 'Monitor LG 27 inch', 
+    price: 3500000, 
+    stock: 15,
+    description: '4K monitor untuk design',
+    created_at: new Date().toISOString()
+  },
+  { 
+    id: 5, 
+    name: 'Headset SteelSeries', 
+    price: 1800000, 
+    stock: 30,
+    description: 'Wireless gaming headset',
+    created_at: new Date().toISOString()
   }
-}
+];
+
+let nextId = 6;
 
 // ============================================
-// ROUTES - LOCAL DATA (Database)
+// ROOT & INFO ENDPOINTS
 // ============================================
 
-// Root endpoint
 app.get('/', (req, res) => {
   res.json({
     status: 'success',
-    message: '🚀 Cloud Integration API - Modul 4 Praktikum',
+    message: '🚀 Cloud Integration API - Modul Praktikum 4',
+    author: 'Mahasiswa Praktikum',
     timestamp: new Date().toISOString(),
     platform: 'Railway.app',
+    storage: 'In-Memory (No Database Required)',
     endpoints: {
-      products: '/api/products',
-      dashboard: '/api/dashboard',
-      weather: '/api/weather',
-      hybrid: '/api/hybrid'
+      info: '/',
+      health: '/health',
+      products: {
+        list: 'GET /api/products',
+        detail: 'GET /api/products/:id',
+        create: 'POST /api/products',
+        update: 'PUT /api/products/:id',
+        delete: 'DELETE /api/products/:id'
+      },
+      external_apis: {
+        weather: 'GET /api/weather',
+        currency: 'GET /api/currency'
+      },
+      hybrid: 'GET /api/hybrid',
+      dashboard: 'GET /api/dashboard'
     }
   });
 });
 
+app.get('/health', (req, res) => {
+  res.json({
+    status: 'OK',
+    uptime: Math.floor(process.uptime()) + ' seconds',
+    memory: {
+      used: Math.round(process.memoryUsage().heapUsed / 1024 / 1024) + ' MB',
+      total: Math.round(process.memoryUsage().heapTotal / 1024 / 1024) + ' MB'
+    },
+    timestamp: new Date().toISOString()
+  });
+});
+
+// ============================================
+// PRODUCTS CRUD ENDPOINTS
+// ============================================
+
 // GET all products
-app.get('/api/products', async (req, res) => {
-  try {
-    const [rows] = await pool.execute('SELECT * FROM products ORDER BY created_at DESC');
-    res.json({
-      status: 'success',
-      count: rows.length,
-      data: rows
-    });
-  } catch (error) {
-    res.status(500).json({
-      status: 'error',
-      message: error.message
-    });
-  }
+app.get('/api/products', (req, res) => {
+  res.json({
+    status: 'success',
+    storage_type: 'in-memory',
+    total: products.length,
+    data: products
+  });
 });
 
-// GET single product
-app.get('/api/products/:id', async (req, res) => {
-  try {
-    const [rows] = await pool.execute('SELECT * FROM products WHERE id = ?', [req.params.id]);
-    
-    if (rows.length === 0) {
-      return res.status(404).json({
-        status: 'error',
-        message: 'Product not found'
-      });
-    }
-    
-    res.json({
-      status: 'success',
-      data: rows[0]
-    });
-  } catch (error) {
-    res.status(500).json({
+// GET single product by ID
+app.get('/api/products/:id', (req, res) => {
+  const id = parseInt(req.params.id);
+  const product = products.find(p => p.id === id);
+  
+  if (!product) {
+    return res.status(404).json({
       status: 'error',
-      message: error.message
+      message: `Product with ID ${id} not found`
     });
   }
+  
+  res.json({
+    status: 'success',
+    data: product
+  });
 });
 
-// POST new product
-app.post('/api/products', async (req, res) => {
-  try {
-    const { name, price, stock, description } = req.body;
-    
-    if (!name || !price) {
-      return res.status(400).json({
-        status: 'error',
-        message: 'Name and price are required'
-      });
-    }
-    
-    const [result] = await pool.execute(
-      'INSERT INTO products (name, price, stock, description) VALUES (?, ?, ?, ?)',
-      [name, price, stock || 0, description || '']
-    );
-    
-    res.status(201).json({
-      status: 'success',
-      message: 'Product created successfully',
-      data: {
-        id: result.insertId,
-        name,
-        price,
-        stock,
-        description
-      }
-    });
-  } catch (error) {
-    res.status(500).json({
+// POST create new product
+app.post('/api/products', (req, res) => {
+  const { name, price, stock, description } = req.body;
+  
+  // Validation
+  if (!name || !price) {
+    return res.status(400).json({
       status: 'error',
-      message: error.message
+      message: 'Name and price are required fields'
     });
   }
+  
+  if (typeof price !== 'number' || price <= 0) {
+    return res.status(400).json({
+      status: 'error',
+      message: 'Price must be a positive number'
+    });
+  }
+  
+  const newProduct = {
+    id: nextId++,
+    name,
+    price,
+    stock: stock || 0,
+    description: description || '',
+    created_at: new Date().toISOString()
+  };
+  
+  products.push(newProduct);
+  
+  res.status(201).json({
+    status: 'success',
+    message: 'Product created successfully',
+    data: newProduct
+  });
 });
 
 // PUT update product
-app.put('/api/products/:id', async (req, res) => {
-  try {
-    const { name, price, stock, description } = req.body;
-    const [result] = await pool.execute(
-      'UPDATE products SET name = ?, price = ?, stock = ?, description = ? WHERE id = ?',
-      [name, price, stock, description, req.params.id]
-    );
-    
-    if (result.affectedRows === 0) {
-      return res.status(404).json({
-        status: 'error',
-        message: 'Product not found'
-      });
-    }
-    
-    res.json({
-      status: 'success',
-      message: 'Product updated successfully'
-    });
-  } catch (error) {
-    res.status(500).json({
+app.put('/api/products/:id', (req, res) => {
+  const id = parseInt(req.params.id);
+  const index = products.findIndex(p => p.id === id);
+  
+  if (index === -1) {
+    return res.status(404).json({
       status: 'error',
-      message: error.message
+      message: `Product with ID ${id} not found`
     });
   }
+  
+  const { name, price, stock, description } = req.body;
+  
+  // Update product
+  products[index] = {
+    ...products[index],
+    name: name || products[index].name,
+    price: price || products[index].price,
+    stock: stock !== undefined ? stock : products[index].stock,
+    description: description || products[index].description,
+    updated_at: new Date().toISOString()
+  };
+  
+  res.json({
+    status: 'success',
+    message: 'Product updated successfully',
+    data: products[index]
+  });
 });
 
 // DELETE product
-app.delete('/api/products/:id', async (req, res) => {
+app.delete('/api/products/:id', (req, res) => {
+  const id = parseInt(req.params.id);
+  const index = products.findIndex(p => p.id === id);
+  
+  if (index === -1) {
+    return res.status(404).json({
+      status: 'error',
+      message: `Product with ID ${id} not found`
+    });
+  }
+  
+  const deletedProduct = products.splice(index, 1)[0];
+  
+  res.json({
+    status: 'success',
+    message: 'Product deleted successfully',
+    data: deletedProduct
+  });
+});
+
+// ============================================
+// EXTERNAL CLOUD APIs INTEGRATION
+// ============================================
+
+// Weather API - Open Meteo (Free)
+app.get('/api/weather', async (req, res) => {
   try {
-    const [result] = await pool.execute('DELETE FROM products WHERE id = ?', [req.params.id]);
+    const response = await axios.get(
+      'https://api.open-meteo.com/v1/forecast?latitude=3.5952&longitude=98.6722&current_weather=true&hourly=temperature_2m,relativehumidity_2m,windspeed_10m'
+    );
     
-    if (result.affectedRows === 0) {
-      return res.status(404).json({
-        status: 'error',
-        message: 'Product not found'
-      });
-    }
+    const weather = response.data.current_weather;
     
     res.json({
       status: 'success',
-      message: 'Product deleted successfully'
+      location: {
+        city: 'Medan',
+        country: 'Indonesia',
+        latitude: 3.5952,
+        longitude: 98.6722
+      },
+      current_weather: {
+        temperature: weather.temperature + '°C',
+        windspeed: weather.windspeed + ' km/h',
+        winddirection: weather.winddirection + '°',
+        weathercode: weather.weathercode,
+        time: weather.time
+      },
+      api_source: 'Open-Meteo API (Free)',
+      timestamp: new Date().toISOString()
     });
   } catch (error) {
     res.status(500).json({
       status: 'error',
-      message: error.message
+      message: 'Failed to fetch weather data',
+      error: error.message
     });
   }
 });
 
-// ============================================
-// ROUTES - CLOUD INTEGRATION (External APIs)
-// ============================================
-
-// Weather API Integration (Open-Meteo - GRATIS)
-app.get('/api/weather', async (req, res) => {
+// Currency Exchange API (Free)
+app.get('/api/currency', async (req, res) => {
   try {
-    const response = await axios.get(
-      'https://api.open-meteo.com/v1/forecast?latitude=3.5952&longitude=98.6722&current_weather=true&hourly=temperature_2m,relativehumidity_2m'
-    );
+    const response = await axios.get('https://api.exchangerate-api.com/v4/latest/USD');
     
     res.json({
       status: 'success',
-      location: 'Medan, Indonesia',
-      data: response.data.current_weather,
-      source: 'Open-Meteo API'
+      base_currency: 'USD',
+      rates: {
+        IDR: response.data.rates.IDR,
+        EUR: response.data.rates.EUR,
+        JPY: response.data.rates.JPY,
+        GBP: response.data.rates.GBP,
+        SGD: response.data.rates.SGD,
+        MYR: response.data.rates.MYR
+      },
+      last_updated: response.data.date,
+      api_source: 'Exchange Rate API (Free)',
+      timestamp: new Date().toISOString()
     });
   } catch (error) {
     res.status(500).json({
       status: 'error',
-      message: error.message
+      message: 'Failed to fetch currency data',
+      error: error.message
     });
   }
 });
 
 // ============================================
 // HYBRID CLOUD INTEGRATION
-// Menggabungkan data lokal + cloud external
+// Menggabungkan Local Data + External APIs
 // ============================================
 
 app.get('/api/hybrid', async (req, res) => {
   try {
-    // 1. Ambil data dari database lokal
-    const [products] = await pool.execute('SELECT * FROM products LIMIT 5');
+    // 1. Local data dari in-memory storage
+    const localProducts = products.slice(0, 5);
     
-    // 2. Ambil data cuaca dari API eksternal
+    // 2. External API - Weather
     const weatherResponse = await axios.get(
       'https://api.open-meteo.com/v1/forecast?latitude=3.5952&longitude=98.6722&current_weather=true'
     );
     
-    // 3. Ambil data exchange rate dari API eksternal
-    const exchangeResponse = await axios.get(
+    // 3. External API - Currency
+    const currencyResponse = await axios.get(
       'https://api.exchangerate-api.com/v4/latest/USD'
     );
     
     // 4. Gabungkan semua data
     res.json({
       status: 'success',
-      message: '✅ Hybrid Cloud Integration berhasil!',
-      integration_type: 'On-Premise Database + Cloud APIs',
+      message: '✅ Hybrid Cloud Integration Berhasil!',
+      description: 'Menggabungkan data lokal (in-memory) dengan Cloud APIs eksternal',
+      integration_type: 'Hybrid Cloud Architecture',
       data: {
-        local_database: {
-          source: 'Railway MySQL',
-          total_products: products.length,
-          products: products
+        local_storage: {
+          source: 'Railway In-Memory Storage',
+          type: 'Local Data',
+          total_products: localProducts.length,
+          products: localProducts
         },
-        external_weather: {
-          source: 'Open-Meteo API',
+        external_weather_api: {
+          source: 'Open-Meteo Cloud API',
+          type: 'External Cloud Service',
           location: 'Medan, Indonesia',
           temperature: weatherResponse.data.current_weather.temperature + '°C',
-          windspeed: weatherResponse.data.current_weather.windspeed + ' km/h'
+          windspeed: weatherResponse.data.current_weather.windspeed + ' km/h',
+          time: weatherResponse.data.current_weather.time
         },
-        external_currency: {
-          source: 'Exchange Rate API',
-          base_currency: 'USD',
+        external_currency_api: {
+          source: 'Exchange Rate Cloud API',
+          type: 'External Cloud Service',
+          base: 'USD',
           rates: {
-            IDR: exchangeResponse.data.rates.IDR,
-            EUR: exchangeResponse.data.rates.EUR,
-            JPY: exchangeResponse.data.rates.JPY
+            IDR: currencyResponse.data.rates.IDR,
+            EUR: currencyResponse.data.rates.EUR,
+            JPY: currencyResponse.data.rates.JPY,
+            SGD: currencyResponse.data.rates.SGD
           }
         }
+      },
+      architecture: {
+        local: 'Railway Cloud Platform (In-Memory Storage)',
+        external_1: 'Open-Meteo API',
+        external_2: 'Exchange Rate API',
+        integration: 'REST API Hybrid Cloud'
       },
       timestamp: new Date().toISOString()
     });
@@ -291,56 +358,68 @@ app.get('/api/hybrid', async (req, res) => {
   } catch (error) {
     res.status(500).json({
       status: 'error',
-      message: error.message
+      message: 'Hybrid integration failed',
+      error: error.message
     });
   }
 });
 
-// Dashboard - Summary semua data
-app.get('/api/dashboard', async (req, res) => {
-  try {
-    const [products] = await pool.execute('SELECT COUNT(*) as total FROM products');
-    const [totalStock] = await pool.execute('SELECT SUM(stock) as total FROM products');
-    const [totalValue] = await pool.execute('SELECT SUM(price * stock) as total FROM products');
-    
-    res.json({
-      status: 'success',
-      dashboard: {
-        total_products: products[0].total,
-        total_stock: totalStock[0].total || 0,
-        total_inventory_value: 'Rp ' + (totalValue[0].total || 0).toLocaleString('id-ID'),
-        last_updated: new Date().toISOString()
-      }
-    });
-  } catch (error) {
-    res.status(500).json({
-      status: 'error',
-      message: error.message
-    });
-  }
-});
+// ============================================
+// DASHBOARD - Summary Statistics
+// ============================================
 
-// Health check
-app.get('/health', (req, res) => {
+app.get('/api/dashboard', (req, res) => {
+  const totalProducts = products.length;
+  const totalStock = products.reduce((sum, p) => sum + p.stock, 0);
+  const totalValue = products.reduce((sum, p) => sum + (p.price * p.stock), 0);
+  const avgPrice = products.length > 0 
+    ? products.reduce((sum, p) => sum + p.price, 0) / products.length 
+    : 0;
+  
   res.json({
-    status: 'OK',
-    uptime: process.uptime(),
+    status: 'success',
+    dashboard: {
+      inventory: {
+        total_products: totalProducts,
+        total_stock_units: totalStock,
+        total_inventory_value: 'Rp ' + totalValue.toLocaleString('id-ID'),
+        average_price: 'Rp ' + Math.round(avgPrice).toLocaleString('id-ID')
+      },
+      top_products: products
+        .sort((a, b) => (b.price * b.stock) - (a.price * a.stock))
+        .slice(0, 3)
+        .map(p => ({
+          name: p.name,
+          value: 'Rp ' + (p.price * p.stock).toLocaleString('id-ID')
+        })),
+      storage_info: {
+        type: 'In-Memory Storage',
+        platform: 'Railway Cloud',
+        persistent: false,
+        note: 'Data akan reset setiap redeploy'
+      }
+    },
     timestamp: new Date().toISOString()
   });
 });
 
-// 404 handler
+// ============================================
+// ERROR HANDLERS
+// ============================================
+
+// 404 Handler
 app.use((req, res) => {
   res.status(404).json({
     status: 'error',
     message: 'Endpoint not found',
-    path: req.path
+    path: req.path,
+    available_endpoints: '/'
   });
 });
 
-// Error handler
+// Global Error Handler
 app.use((err, req, res, next) => {
-  console.error(err.stack);
+  console.error('Error:', err);
   res.status(500).json({
     status: 'error',
     message: 'Internal server error',
@@ -348,17 +427,24 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Start server
-async function startServer() {
-  await initDatabase();
-  
-  app.listen(PORT, () => {
-    console.log('='.repeat(50));
-    console.log(`🚀 Server running on port ${PORT}`);
-    console.log(`📍 Local: http://localhost:${PORT}`);
-    console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
-    console.log('='.repeat(50));
-  });
-}
+// ============================================
+// START SERVER
+// ============================================
 
-startServer();
+app.listen(PORT, () => {
+  console.log('='.repeat(60));
+  console.log('🚀 CLOUD INTEGRATION API - MODUL PRAKTIKUM 4');
+  console.log('='.repeat(60));
+  console.log(`📡 Server running on port: ${PORT}`);
+  console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
+  console.log(`💾 Storage: In-Memory (No Database)`);
+  console.log(`🔗 Platform: Railway.app`);
+  console.log('='.repeat(60));
+  console.log('📍 Endpoints:');
+  console.log('   - GET  /');
+  console.log('   - GET  /api/products');
+  console.log('   - POST /api/products');
+  console.log('   - GET  /api/weather');
+  console.log('   - GET  /api/hybrid');
+  console.log('='.repeat(60));
+});
